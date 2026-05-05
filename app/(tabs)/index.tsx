@@ -1,98 +1,253 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import React, { useState } from "react";
+import {
+  Alert,
+  Button,
+  FlatList,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+import {
+  QueryClient,
+  QueryClientProvider,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
-export default function HomeScreen() {
+const client = new QueryClient();
+const API = "https://jsonplaceholder.typicode.com/posts";
+
+function AppContent() {
+  const qc = useQueryClient();
+
+  // State stores what the user types in the inputs.
+  const [userId, setUserId] = useState("");
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+
+  // 1. GET: useQuery fetches posts from the API.
+  // When userId changes, the query runs again and filters posts.
+  const { data = [], isLoading } = useQuery({
+    queryKey: ["posts", userId],
+    queryFn: async () => {
+      const url = userId ? `${API}?userId=${userId}` : API;
+      const res = await fetch(url);
+      return res.json();
+    },
+  });
+
+  // 2. POST: creates a new post using the title and body inputs.
+  // useMutation is used because this changes server data.
+  const createPost = useMutation({
+    mutationFn: async () =>
+      fetch(API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, body, userId: 1 }),
+      }),
+    onSuccess: () => {
+      Alert.alert("Success", "Post created");
+      qc.invalidateQueries(["posts"]);
+    },
+  });
+
+  // 3. PUT: fully replaces a post.
+  // It sends a complete updated object: title, body, and userId.
+  const updatePost = useMutation({
+    mutationFn: async (id) =>
+      fetch(`${API}/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, title, body, userId: 1 }),
+      }),
+    onSuccess: () => {
+      Alert.alert("Success", "Post updated with PUT");
+      qc.invalidateQueries(["posts"]);
+    },
+  });
+
+  // 4. PATCH: partially updates a post.
+  // Here it only sends the title, not the whole post.
+  const patchPost = useMutation({
+    mutationFn: async (id) =>
+      fetch(`${API}/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title }),
+      }),
+    onSuccess: () => {
+      Alert.alert("Success", "Title updated with PATCH");
+      qc.invalidateQueries(["posts"]);
+    },
+  });
+
+  // 5. DELETE: removes a post from the server.
+  // JSONPlaceholder fakes the delete but returns success.
+  const deletePost = useMutation({
+    mutationFn: async (id) =>
+      fetch(`${API}/${id}`, {
+        method: "DELETE",
+      }),
+    onSuccess: () => {
+      Alert.alert("Deleted", "Post deleted");
+      qc.invalidateQueries(["posts"]);
+    },
+  });
+
+  // Simple form validation before creating a post.
+  function handleCreate() {
+    if (!title || !body) {
+      Alert.alert("Error", "Please enter both title and body");
+      return;
+    }
+
+    createPost.mutate();
+    setTitle("");
+    setBody("");
+  }
+
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+    <View style={styles.container}>
+      <Text style={styles.heading}>Blog Posts CRUD App</Text>
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+      {/* 6. FILTER: user types a User ID to fetch only that user's posts. */}
+      <TextInput
+        style={styles.input}
+        placeholder="Filter by User ID, example: 1"
+        value={userId}
+        onChangeText={setUserId}
+        keyboardType="numeric"
+      />
+
+      {/* These inputs are used for POST, PUT, and PATCH. */}
+      <TextInput
+        style={styles.input}
+        placeholder="Enter post title"
+        value={title}
+        onChangeText={setTitle}
+      />
+
+      <TextInput
+        style={[styles.input, styles.textArea]}
+        placeholder="Enter post body"
+        value={body}
+        onChangeText={setBody}
+        multiline
+      />
+
+      <View style={styles.mainButton}>
+        <Button title="Create Post" onPress={handleCreate} />
+      </View>
+
+      {isLoading && <Text style={styles.loading}>Loading posts...</Text>}
+
+      <FlatList
+        data={data}
+        keyExtractor={(item) => item.id.toString()}
+        renderItem={({ item }) => (
+          <View style={styles.card}>
+            <Text style={styles.postTitle}>{item.title}</Text>
+            <Text style={styles.postBody}>{item.body}</Text>
+            <Text style={styles.userText}>User ID: {item.userId}</Text>
+
+            <View style={styles.buttonBox}>
+              <Button
+                title="PUT Update"
+                onPress={() => updatePost.mutate(item.id)}
+              />
+              <Button
+                title="PATCH Title"
+                onPress={() => patchPost.mutate(item.id)}
+              />
+              <Button
+                title="DELETE"
+                color="red"
+                onPress={() => deletePost.mutate(item.id)}
+              />
+            </View>
+          </View>
+        )}
+      />
+    </View>
   );
 }
 
+export default function App() {
+  return (
+    <QueryClientProvider client={client}>
+      <AppContent />
+    </QueryClientProvider>
+  );
+}
+
+// Expo StyleSheet gives the app mobile-friendly styling.
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  container: {
+    flex: 1,
+    padding: 20,
+    paddingTop: 55,
+    backgroundColor: "#f2f4f8",
   },
-  stepContainer: {
-    gap: 8,
+
+  heading: {
+    fontSize: 24,
+    fontWeight: "bold",
+    textAlign: "center",
+    marginBottom: 15,
+  },
+
+  input: {
+    backgroundColor: "white",
+    padding: 12,
+    marginBottom: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#ccc",
+  },
+
+  textArea: {
+    height: 80,
+    textAlignVertical: "top",
+  },
+
+  mainButton: {
+    marginBottom: 10,
+  },
+
+  loading: {
+    textAlign: "center",
+    marginVertical: 10,
+  },
+
+  card: {
+    backgroundColor: "white",
+    padding: 14,
+    borderRadius: 10,
+    marginBottom: 12,
+    elevation: 2,
+  },
+
+  postTitle: {
+    fontSize: 17,
+    fontWeight: "bold",
+    marginBottom: 6,
+  },
+
+  postBody: {
+    fontSize: 14,
     marginBottom: 8,
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+
+  userText: {
+    fontSize: 12,
+    color: "gray",
+    marginBottom: 8,
+  },
+
+  buttonBox: {
+    gap: 8,
   },
 });
